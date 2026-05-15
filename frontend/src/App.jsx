@@ -9,11 +9,13 @@ import Admin from './pages/Admin';
 import TransactionModal from './components/TransactionModal';
 import ParticleBackground from './components/ParticleBackground';
 import Confetti from './components/Confetti';
-import AccountSwitcher from './components/AccountSwitcher';
+import Login from './pages/Login';
 import { useVoting } from './context/VotingContext';
+import { useWeb3 } from './context/Web3Context';
 import './App.css';
 
 function App() {
+  const { isConnected } = useWeb3();
   const { transactionState } = useVoting();
   const [showConfetti, setShowConfetti] = useState(false);
 
@@ -35,19 +37,20 @@ function App() {
         <div className="orb orb-3"></div>
       </div>
 
-      <Navbar />
-
-      {/* Account Switcher */}
-      <AccountSwitcher />
+      {isConnected && <Navbar />}
 
       <main className="main-content">
-        <Routes>
+        {!isConnected ? (
+          <Login />
+        ) : (
+          <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/vote" element={<Voting />} />
           <Route path="/results" element={<Results />} />
           <Route path="/activity" element={<BlockchainActivity />} />
-          <Route path="/admin" element={<Admin />} />
-        </Routes>
+            <Route path="/admin" element={<Admin />} />
+          </Routes>
+        )}
       </main>
 
       <footer className="app-footer">

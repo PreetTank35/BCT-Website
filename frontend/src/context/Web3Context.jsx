@@ -13,7 +13,22 @@ const MOCK_ACCOUNTS = [
   '0x14dC79964da2C08b23698B3D3cc7Ca32193d9955', // User 7
   '0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f', // User 8
   '0xa0Ee7A142d267C1f36714E4a8F75612F20a79720', // User 9
+  '0x22d491Bde2303f2f43325b2108D26f1eAbA1e32b', // User 10
 ];
+
+const MOCK_CREDENTIALS = {
+  'admin': { password: 'admin123', index: 0 },
+  'voter1': { password: 'voter123', index: 1 },
+  'voter2': { password: 'voter123', index: 2 },
+  'voter3': { password: 'voter123', index: 3 },
+  'voter4': { password: 'voter123', index: 4 },
+  'voter5': { password: 'voter123', index: 5 },
+  'voter6': { password: 'voter123', index: 6 },
+  'voter7': { password: 'voter123', index: 7 },
+  'voter8': { password: 'voter123', index: 8 },
+  'voter9': { password: 'voter123', index: 9 },
+  'voter10': { password: 'voter123', index: 10 },
+};
 
 export function Web3Provider({ children }) {
   const [account, setAccount] = useState(null);
@@ -21,32 +36,41 @@ export function Web3Provider({ children }) {
   const [error, setError] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  // Auto-connect to mock account on mount
+  // Restore session from local storage
   useEffect(() => {
     const savedAccount = localStorage.getItem('mock_connected_account');
     if (savedAccount) {
       setAccount(savedAccount);
       setIsAdmin(savedAccount === MOCK_ACCOUNTS[0]);
-    } else {
-      // Connect instantly by default for "headache-less" experience
-      connectWallet();
+    }
+  }, []);
+
+  const login = useCallback(async (userId, password) => {
+    setIsConnecting(true);
+    setError(null);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 500)); // Simulate network request
+      
+      const user = MOCK_CREDENTIALS[userId];
+      if (!user || user.password !== password) {
+        throw new Error('Invalid ID or Password');
+      }
+
+      const newAccount = MOCK_ACCOUNTS[user.index];
+      setAccount(newAccount);
+      setIsAdmin(user.index === 0);
+      localStorage.setItem('mock_connected_account', newAccount);
+      return true;
+    } catch (err) {
+      setError(err.message || 'Login failed.');
+      return false;
+    } finally {
+      setIsConnecting(false);
     }
   }, []);
 
   const connectWallet = useCallback(async () => {
-    setIsConnecting(true);
-    setError(null);
-    try {
-      await new Promise(resolve => setTimeout(resolve, 300));
-      const newAccount = MOCK_ACCOUNTS[0]; // Connect as admin initially
-      setAccount(newAccount);
-      setIsAdmin(true);
-      localStorage.setItem('mock_connected_account', newAccount);
-    } catch (err) {
-      setError('Failed to connect mock wallet.');
-    } finally {
-      setIsConnecting(false);
-    }
+    // Deprecated for direct use, use login instead
   }, []);
 
   const switchNetwork = useCallback(async () => {
@@ -68,12 +92,7 @@ export function Web3Provider({ children }) {
   }, []);
 
   const switchAccount = useCallback(async (accountIndex) => {
-    if (accountIndex >= 0 && accountIndex < MOCK_ACCOUNTS.length) {
-      const newAccount = MOCK_ACCOUNTS[accountIndex];
-      setAccount(newAccount);
-      setIsAdmin(accountIndex === 0);
-      localStorage.setItem('mock_connected_account', newAccount);
-    }
+    // Deprecated, use disconnect/login
   }, []);
 
   const value = {
@@ -89,6 +108,7 @@ export function Web3Provider({ children }) {
     isAdmin,
     useAutoSign: true,
     networkConfig: { name: 'Simulated Network', currencySymbol: 'MOCK' },
+    login,
     connectWallet,
     switchNetwork,
     disconnectWallet,

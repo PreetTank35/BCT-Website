@@ -50,19 +50,20 @@ function WalletConnect() {
   }
 
   return (
-    <div style={{ position: 'relative', display: 'inline-block' }}>
-      <button 
-        className="wallet-btn wallet-btn-connected" 
-        id="wallet-info-btn"
-      >
+    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      <div className="wallet-btn wallet-btn-connected" style={{ cursor: 'default' }}>
         <span className="wallet-dot"></span>
         <span className="wallet-address">{formatAddress(account)}</span>
-        {useAutoSign && (
-          <span className="wallet-auto-badge">⚡ Auto</span>
-        )}
         {isAdmin && (
-          <span className="wallet-admin-badge">👑</span>
+          <span className="wallet-admin-badge">👑 Admin</span>
         )}
+      </div>
+      <button 
+        onClick={disconnectWallet}
+        className="btn btn-secondary btn-sm"
+        style={{ padding: '8px 16px', fontSize: '0.85rem' }}
+      >
+        Logout
       </button>
     </div>
   );
