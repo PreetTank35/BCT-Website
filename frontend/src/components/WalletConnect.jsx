@@ -12,6 +12,7 @@ function WalletConnect() {
     useAutoSign,
     connectWallet,
     switchNetwork,
+    disconnectWallet,
     networkConfig,
   } = useWeb3();
 
