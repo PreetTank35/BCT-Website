@@ -108,27 +108,27 @@ export function VotingProvider({ children }) {
   const simulateTxDelay = () => new Promise(resolve => setTimeout(resolve, 1500));
 
   const castVote = useCallback(async (candidateId) => {
-    if (!account || !isConnected) throw new Error('Please connect your wallet first.');
-    
-    const db = getDb();
-    if (!db.electionInfo.isActive) throw new Error('Election is not active.');
-    if (db.votes[account.toLowerCase()]) throw new Error('You have already cast your vote.');
-    
-    const candidateIndex = db.candidates.findIndex(c => c.id === candidateId);
-    if (candidateIndex === -1) throw new Error('Candidate not found.');
-
-    const candidate = db.candidates[candidateIndex];
-
-    setTransactionState({
-      status: 'pending',
-      hash: null,
-      blockNumber: null,
-      gasUsed: null,
-      error: null,
-      candidateName: candidate.name,
-    });
-
     try {
+      if (!account || !isConnected) throw new Error('Please connect your wallet first.');
+      
+      const db = getDb();
+      if (!db.electionInfo.isActive) throw new Error('Election is not active.');
+      if (db.votes[account.toLowerCase()]) throw new Error('You have already cast your vote.');
+      
+      const candidateIndex = db.candidates.findIndex(c => c.id === candidateId);
+      if (candidateIndex === -1) throw new Error('Candidate not found.');
+
+      const candidate = db.candidates[candidateIndex];
+
+      setTransactionState({
+        status: 'pending',
+        hash: null,
+        blockNumber: null,
+        gasUsed: null,
+        error: null,
+        candidateName: candidate.name,
+      });
+
       await simulateTxDelay();
       
       const fakeHash = generateFakeTxHash();
