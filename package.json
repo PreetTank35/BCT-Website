@@ -1,0 +1,30 @@
+{
+  "name": "blockchain-voting-system",
+  "version": "1.0.0",
+  "description": "A decentralized blockchain-based voting system built on Polygon with full transparency and immutability",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install && cd frontend && npm install",
+    "compile": "npx hardhat compile",
+    "setup": "node scripts/setup.js",
+    "deploy:local": "npx hardhat run scripts/deploy.js --network localhost",
+    "deploy:testnet": "npx hardhat run scripts/deploy.js --network amoy",
+    "dev": "node scripts/start-dev.js",
+    "dev:frontend": "cd frontend && npm run dev",
+    "node": "npx hardhat node",
+    "generate-pdf": "node scripts/generate-pdf.js",
+    "test": "npx hardhat test"
+  },
+  "dependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^4.0.0",
+    "dotenv": "^16.4.5",
+    "hardhat": "^2.22.0",
+    "pdfkit": "^0.15.0",
+    "concurrently": "^8.2.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "author": "Blockchain Voting System",
+  "license": "MIT"
+}
