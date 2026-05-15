@@ -1,22 +1,17 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
-import { getContract, getReadOnlyContract, formatGas, getExplorerTxUrl } from '../utils/contract';
 import { useWeb3 } from './Web3Context';
-import { ethers } from 'ethers';
 
 const VotingContext = createContext(null);
 
 // Voice notification helper
 function speakNotification(message) {
   if ('speechSynthesis' in window) {
-    // Cancel any ongoing speech
     window.speechSynthesis.cancel();
-    
     const utterance = new SpeechSynthesisUtterance(message);
     utterance.rate = 0.95;
     utterance.pitch = 1.0;
     utterance.volume = 1.0;
     
-    // Try to use a natural sounding voice
     const voices = window.speechSynthesis.getVoices();
     const preferredVoice = voices.find(v => 
       v.name.includes('Google') || v.name.includes('Microsoft') || v.lang.startsWith('en')
@@ -29,8 +24,36 @@ function speakNotification(message) {
   }
 }
 
+// Generate fake transaction hash
+const generateFakeTxHash = () => {
+  return '0x' + Array.from({length: 64}, () => Math.floor(Math.random()*16).toString(16)).join('');
+};
+
+// Local storage DB helper
+const getDb = () => {
+  const db = localStorage.getItem('mock_blockchain_db');
+  if (db) return JSON.parse(db);
+  return {
+    candidates: [],
+    votes: {}, // address -> true
+    txHistory: [],
+    electionInfo: {
+      name: "Decentralized Election",
+      description: "A secure, transparent voting process.",
+      isActive: true,
+      startTime: Date.now(),
+      numCandidates: 0,
+      numVotes: 0
+    }
+  };
+};
+
+const saveDb = (db) => {
+  localStorage.setItem('mock_blockchain_db', JSON.stringify(db));
+};
+
 export function VotingProvider({ children }) {
-  const { signer, provider, account, isConnected, isCorrectNetwork, isAdmin } = useWeb3();
+  const { account, isAdmin, isConnected } = useWeb3();
 
   const [candidates, setCandidates] = useState([]);
   const [totalVotes, setTotalVotes] = useState(0);
@@ -39,7 +62,7 @@ export function VotingProvider({ children }) {
   const [loading, setLoading] = useState(false);
   const [txHistory, setTxHistory] = useState([]);
   const [transactionState, setTransactionState] = useState({
-    status: 'idle', // idle | pending | confirming | confirmed | error
+    status: 'idle',
     hash: null,
     blockNumber: null,
     gasUsed: null,
@@ -47,72 +70,31 @@ export function VotingProvider({ children }) {
     candidateName: null,
   });
 
-
-  // Load candidates and election data
   const loadData = useCallback(async () => {
-    if (!provider) return;
-
+    setLoading(true);
     try {
-      setLoading(true);
-      let contract;
-      try {
-        contract = getReadOnlyContract(provider);
-      } catch {
-        setLoading(false);
-        return;
-      }
+      const db = getDb();
+      setCandidates(db.candidates);
+      setElectionInfo(db.electionInfo);
+      setTotalVotes(db.electionInfo.numVotes);
+      setTxHistory(db.txHistory);
 
-      const [allCandidates, votes, info] = await Promise.all([
-        contract.getAllCandidates(),
-        contract.getTotalVotes(),
-        contract.getElectionInfo(),
-      ]);
-
-      const parsedCandidates = allCandidates.map((c) => ({
-        id: Number(c.id),
-        name: c.name,
-        party: c.party,
-        imageHash: c.imageHash,
-        voteCount: Number(c.voteCount),
-        addedAt: Number(c.addedAt),
-        isActive: c.isActive,
-      }));
-
-      setCandidates(parsedCandidates);
-      setTotalVotes(Number(votes));
-      setElectionInfo({
-        name: info[0],
-        description: info[1],
-        isActive: info[2],
-        startTime: Number(info[3]),
-        numCandidates: Number(info[4]),
-        numVotes: Number(info[5]),
-      });
-
-
-
-      // Check if current user has voted
       if (account) {
-        try {
-          const voted = await contract.hasUserVoted(account);
-          setHasVoted(voted);
-        } catch {
-          setHasVoted(false);
-        }
+        setHasVoted(!!db.votes[account.toLowerCase()]);
+      } else {
+        setHasVoted(false);
       }
     } catch (err) {
-      console.error('Error loading data:', err);
+      console.error('Error loading mock data:', err);
     } finally {
       setLoading(false);
     }
-  }, [provider, account]);
+  }, [account]);
 
-  // Load data when provider/account changes
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  // Ensure voices are loaded for speech synthesis
   useEffect(() => {
     if ('speechSynthesis' in window) {
       window.speechSynthesis.getVoices();
@@ -122,15 +104,20 @@ export function VotingProvider({ children }) {
     }
   }, []);
 
+  // Simulate a delay for transactions
+  const simulateTxDelay = () => new Promise(resolve => setTimeout(resolve, 1500));
 
-
-  // Cast vote
   const castVote = useCallback(async (candidateId) => {
-    if (!signer || !isConnected) {
-      throw new Error('Please connect your wallet first.');
-    }
+    if (!account || !isConnected) throw new Error('Please connect your wallet first.');
+    
+    const db = getDb();
+    if (!db.electionInfo.isActive) throw new Error('Election is not active.');
+    if (db.votes[account.toLowerCase()]) throw new Error('You have already cast your vote.');
+    
+    const candidateIndex = db.candidates.findIndex(c => c.id === candidateId);
+    if (candidateIndex === -1) throw new Error('Candidate not found.');
 
-    const candidate = candidates.find((c) => c.id === candidateId);
+    const candidate = db.candidates[candidateIndex];
 
     setTransactionState({
       status: 'pending',
@@ -138,187 +125,186 @@ export function VotingProvider({ children }) {
       blockNumber: null,
       gasUsed: null,
       error: null,
-      candidateName: candidate?.name || `Candidate #${candidateId}`,
+      candidateName: candidate.name,
     });
 
     try {
-      const contract = getContract(signer);
-
-      // Send transaction (auto-signed, no MetaMask popup)
-      setTransactionState((prev) => ({ ...prev, status: 'pending' }));
-      const tx = await contract.vote(candidateId, { gasPrice: 0 });
-
-      // 🔊 Instant Voice notification on successful vote to reduce delay
+      await simulateTxDelay();
+      
+      const fakeHash = generateFakeTxHash();
       speakNotification('Vote confirmed successfully.');
 
-      setTransactionState((prev) => ({
+      setTransactionState(prev => ({
         ...prev,
         status: 'confirming',
-        hash: tx.hash,
+        hash: fakeHash,
       }));
 
-      // Wait for confirmation
-      const receipt = await tx.wait();
+      await simulateTxDelay();
 
+      // Update DB
+      db.candidates[candidateIndex].voteCount += 1;
+      db.votes[account.toLowerCase()] = true;
+      db.electionInfo.numVotes += 1;
+      
       const txData = {
         status: 'confirmed',
-        hash: receipt.hash,
-        blockNumber: receipt.blockNumber,
-        gasUsed: formatGas(receipt.gasUsed),
-        gasFee: ethers.formatEther(receipt.gasUsed * receipt.gasPrice || 0n),
+        hash: fakeHash,
+        blockNumber: Math.floor(Math.random() * 1000000) + 15000000,
+        gasUsed: '21,000',
+        gasFee: '0.00012',
         error: null,
-        candidateName: candidate?.name || `Candidate #${candidateId}`,
-        explorerUrl: getExplorerTxUrl(receipt.hash),
+        candidateName: candidate.name,
+        explorerUrl: '#',
         timestamp: Date.now(),
       };
 
-      setTransactionState(txData);
-      setTxHistory((prev) => [txData, ...prev]);
+      db.txHistory = [txData, ...db.txHistory];
+      saveDb(db);
 
-      // Reload data in background
+      setTransactionState(txData);
       await loadData();
 
-      return receipt;
+      return { hash: fakeHash };
     } catch (err) {
-      let errorMsg = 'Transaction failed.';
-      if (err.code === 'ACTION_REJECTED' || err.code === 4001) {
-        errorMsg = 'Transaction rejected by user.';
-      } else if (err.reason) {
-        errorMsg = err.reason;
-      } else if (err.message?.includes('already voted')) {
-        errorMsg = 'You have already cast your vote.';
-      } else if (err.message) {
-        errorMsg = err.message.slice(0, 200);
-      }
-
-      setTransactionState((prev) => ({
-        ...prev,
-        status: 'error',
-        error: errorMsg,
-      }));
-
+      const errorMsg = err.message || 'Transaction failed.';
+      setTransactionState(prev => ({ ...prev, status: 'error', error: errorMsg }));
       throw new Error(errorMsg);
     }
-  }, [signer, isConnected, candidates, loadData]);
+  }, [account, isConnected, loadData]);
 
-  // ============================================================
-  //                  ADMIN FUNCTIONS
-  // ============================================================
-
-  // Add a new candidate
+  // Admin functions
   const addCandidate = useCallback(async (name, party, imageHash = '') => {
-    if (!signer || !isAdmin) {
-      throw new Error('Only admin can add candidates.');
-    }
+    if (!isAdmin) throw new Error('Only admin can add candidates.');
 
     try {
-      const contract = getContract(signer);
-      const tx = await contract.addCandidate(name, party, imageHash || `candidate_${Date.now()}`, { gasPrice: 0 });
-      await tx.wait();
+      await simulateTxDelay();
+      const db = getDb();
+      const newId = db.candidates.length > 0 ? Math.max(...db.candidates.map(c => c.id)) + 1 : 1;
+      
+      db.candidates.push({
+        id: newId,
+        name,
+        party,
+        imageHash: imageHash || `candidate_${Date.now()}`,
+        voteCount: 0,
+        addedAt: Date.now(),
+        isActive: true
+      });
+      db.electionInfo.numCandidates += 1;
+      
+      saveDb(db);
       speakNotification(`Candidate ${name} from ${party} has been added to the election.`);
       await loadData();
-      return tx;
+      return { hash: generateFakeTxHash() };
     } catch (err) {
-      console.error('Add candidate error:', err);
-      throw new Error(err.reason || err.message || 'Failed to add candidate.');
+      throw new Error(err.message || 'Failed to add candidate.');
     }
-  }, [signer, isAdmin, loadData]);
+  }, [isAdmin, loadData]);
 
-  // Edit an existing candidate
   const editCandidate = useCallback(async (candidateId, name, party, imageHash = '') => {
-    if (!signer || !isAdmin) {
-      throw new Error('Only admin can edit candidates.');
-    }
+    if (!isAdmin) throw new Error('Only admin can edit candidates.');
 
     try {
-      const contract = getContract(signer);
-      const tx = await contract.editCandidate(candidateId, name, party, imageHash || `candidate_${candidateId}`, { gasPrice: 0 });
-      await tx.wait();
+      await simulateTxDelay();
+      const db = getDb();
+      const index = db.candidates.findIndex(c => c.id === candidateId);
+      if (index === -1) throw new Error('Candidate not found.');
+      
+      db.candidates[index] = { ...db.candidates[index], name, party, imageHash: imageHash || db.candidates[index].imageHash };
+      saveDb(db);
+      
       speakNotification(`Candidate ${name} has been updated successfully.`);
       await loadData();
-      return tx;
+      return { hash: generateFakeTxHash() };
     } catch (err) {
-      console.error('Edit candidate error:', err);
-      throw new Error(err.reason || err.message || 'Failed to edit candidate.');
+      throw new Error(err.message || 'Failed to edit candidate.');
     }
-  }, [signer, isAdmin, loadData]);
+  }, [isAdmin, loadData]);
 
-  // Remove a candidate
   const removeCandidate = useCallback(async (candidateId) => {
-    if (!signer || !isAdmin) {
-      throw new Error('Only admin can remove candidates.');
-    }
+    if (!isAdmin) throw new Error('Only admin can remove candidates.');
 
     try {
-      const contract = getContract(signer);
-      const tx = await contract.removeCandidate(candidateId, { gasPrice: 0 });
-      await tx.wait();
+      await simulateTxDelay();
+      const db = getDb();
+      const index = db.candidates.findIndex(c => c.id === candidateId);
+      if (index === -1) throw new Error('Candidate not found.');
+      if (db.candidates[index].voteCount > 0) throw new Error('Cannot remove candidate with votes.');
+      
+      db.candidates.splice(index, 1);
+      db.electionInfo.numCandidates -= 1;
+      saveDb(db);
+      
       speakNotification(`Candidate has been removed from the election.`);
       await loadData();
-      return tx;
+      return { hash: generateFakeTxHash() };
     } catch (err) {
-      console.error('Remove candidate error:', err);
-      throw new Error(err.reason || err.message || 'Failed to remove candidate. Candidates with votes cannot be removed.');
+      throw new Error(err.message || 'Failed to remove candidate.');
     }
-  }, [signer, isAdmin, loadData]);
+  }, [isAdmin, loadData]);
 
-  // Toggle voting active/inactive
   const toggleVoting = useCallback(async () => {
-    if (!signer || !isAdmin) {
-      throw new Error('Only admin can toggle voting.');
-    }
+    if (!isAdmin) throw new Error('Only admin can toggle voting.');
 
     try {
-      const contract = getContract(signer);
-      const tx = await contract.toggleVoting({ gasPrice: 0 });
-      await tx.wait();
+      await simulateTxDelay();
+      const db = getDb();
+      db.electionInfo.isActive = !db.electionInfo.isActive;
+      saveDb(db);
+      
       await loadData();
-      return tx;
+      return { hash: generateFakeTxHash() };
     } catch (err) {
-      console.error('Toggle voting error:', err);
-      throw new Error(err.reason || err.message || 'Failed to toggle voting.');
+      throw new Error(err.message || 'Failed to toggle voting.');
     }
-  }, [signer, isAdmin, loadData]);
+  }, [isAdmin, loadData]);
 
-  // Update election info
   const updateElectionInfo = useCallback(async (name, description) => {
-    if (!signer || !isAdmin) {
-      throw new Error('Only admin can update election info.');
-    }
+    if (!isAdmin) throw new Error('Only admin can update election info.');
 
     try {
-      const contract = getContract(signer);
-      const tx = await contract.updateElectionInfo(name, description, { gasPrice: 0 });
-      await tx.wait();
+      await simulateTxDelay();
+      const db = getDb();
+      db.electionInfo.name = name;
+      db.electionInfo.description = description;
+      saveDb(db);
+      
       speakNotification(`Election info updated to ${name}.`);
       await loadData();
-      return tx;
+      return { hash: generateFakeTxHash() };
     } catch (err) {
-      console.error('Update election info error:', err);
-      throw new Error(err.reason || err.message || 'Failed to update election info.');
+      throw new Error(err.message || 'Failed to update election info.');
     }
-  }, [signer, isAdmin, loadData]);
+  }, [isAdmin, loadData]);
 
-  // Reset election
   const resetElection = useCallback(async (name, description) => {
-    if (!signer || !isAdmin) {
-      throw new Error('Only admin can reset the election.');
-    }
+    if (!isAdmin) throw new Error('Only admin can reset the election.');
 
     try {
-      const contract = getContract(signer);
-      const tx = await contract.resetElection(name, description, { gasPrice: 0 });
-      await tx.wait();
+      await simulateTxDelay();
+      const db = {
+        candidates: [],
+        votes: {},
+        txHistory: [],
+        electionInfo: {
+          name,
+          description,
+          isActive: true,
+          startTime: Date.now(),
+          numCandidates: 0,
+          numVotes: 0
+        }
+      };
+      saveDb(db);
+      
       speakNotification(`The election has been fully reset. New election ${name} is now active.`);
       await loadData();
-      return tx;
+      return { hash: generateFakeTxHash() };
     } catch (err) {
-      console.error('Reset election error:', err);
-      throw new Error(err.reason || err.message || 'Failed to reset election.');
+      throw new Error(err.message || 'Failed to reset election.');
     }
-  }, [signer, isAdmin, loadData]);
-
-
+  }, [isAdmin, loadData]);
 
   const resetTransaction = useCallback(() => {
     setTransactionState({
@@ -342,7 +328,6 @@ export function VotingProvider({ children }) {
     castVote,
     resetTransaction,
     loadData,
-    // Admin functions
     addCandidate,
     editCandidate,
     removeCandidate,

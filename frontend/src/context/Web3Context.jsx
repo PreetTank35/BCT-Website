@@ -1,231 +1,94 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
-import { ethers } from 'ethers';
-import { getNetworkConfig } from '../utils/contract';
 
 const Web3Context = createContext(null);
 
-// Hardhat's default Account #0 private key (for auto-signing locally)
-const HARDHAT_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-const LOCAL_RPC_URL = 'http://127.0.0.1:8545';
+const MOCK_ACCOUNTS = [
+  '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266', // Admin
+  '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', // User 1
+  '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC', // User 2
+  '0x90F79bf6EB2c4f870365E785982E1f101E93b906', // User 3
+  '0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65', // User 4
+  '0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc', // User 5
+  '0x976EA74026E726554dB657fA54763abd0C3a0aa9', // User 6
+  '0x14dC79964da2C08b23698B3D3cc7Ca32193d9955', // User 7
+  '0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f', // User 8
+  '0xa0Ee7A142d267C1f36714E4a8F75612F20a79720', // User 9
+];
 
 export function Web3Provider({ children }) {
   const [account, setAccount] = useState(null);
-  const [provider, setProvider] = useState(null);
-  const [signer, setSigner] = useState(null);
-  const [chainId, setChainId] = useState(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [error, setError] = useState(null);
-  const [useAutoSign, setUseAutoSign] = useState(true); // Auto-sign enabled by default
   const [isAdmin, setIsAdmin] = useState(false);
 
-  const networkConfig = getNetworkConfig();
-
-  const isCorrectNetwork = chainId === networkConfig.chainId;
-  const isMetaMaskInstalled = typeof window !== 'undefined' && typeof window.ethereum !== 'undefined';
-
-  // Initialize provider on mount — auto-connect with Hardhat wallet
+  // Auto-connect to mock account on mount
   useEffect(() => {
-    if (useAutoSign) {
-      connectWithAutoSign();
-    } else if (isMetaMaskInstalled) {
-      const browserProvider = new ethers.BrowserProvider(window.ethereum);
-      setProvider(browserProvider);
-
-      window.ethereum.request({ method: 'eth_accounts' }).then((accounts) => {
-        if (accounts.length > 0) {
-          connectWallet();
-        }
-      }).catch(() => {});
-
-      window.ethereum.on('accountsChanged', (accounts) => {
-        if (accounts.length === 0) {
-          setAccount(null);
-          setSigner(null);
-        } else {
-          setAccount(accounts[0]);
-          browserProvider.getSigner().then(setSigner).catch(() => {});
-        }
-      });
-
-      window.ethereum.on('chainChanged', (newChainId) => {
-        setChainId(parseInt(newChainId, 16));
-        window.location.reload();
-      });
-    }
-
-    return () => {
-      if (isMetaMaskInstalled && !useAutoSign) {
-        window.ethereum.removeAllListeners?.('accountsChanged');
-        window.ethereum.removeAllListeners?.('chainChanged');
-      }
-    };
-  }, [useAutoSign]);
-
-  // Auto-sign connection — bypasses MetaMask entirely
-  const connectWithAutoSign = useCallback(async () => {
-    setIsConnecting(true);
-    setError(null);
-
-    try {
-      const jsonRpcProvider = new ethers.JsonRpcProvider(LOCAL_RPC_URL);
-      const wallet = new ethers.Wallet(HARDHAT_PRIVATE_KEY, jsonRpcProvider);
-      const network = await jsonRpcProvider.getNetwork();
-
-      setProvider(jsonRpcProvider);
-      setSigner(wallet);
-      setAccount(wallet.address);
-      setChainId(Number(network.chainId));
-      setIsAdmin(true); // Hardhat Account #0 is always admin
-    } catch (err) {
-      setError('Failed to connect to local blockchain. Make sure Hardhat node is running.');
-      console.error('Auto-sign connection error:', err);
-    } finally {
-      setIsConnecting(false);
+    const savedAccount = localStorage.getItem('mock_connected_account');
+    if (savedAccount) {
+      setAccount(savedAccount);
+      setIsAdmin(savedAccount === MOCK_ACCOUNTS[0]);
+    } else {
+      // Connect instantly by default for "headache-less" experience
+      connectWallet();
     }
   }, []);
 
   const connectWallet = useCallback(async () => {
-    if (useAutoSign) {
-      return connectWithAutoSign();
-    }
-
-    if (!isMetaMaskInstalled) {
-      setError('MetaMask is not installed. Please install MetaMask to continue.');
-      return;
-    }
-
     setIsConnecting(true);
     setError(null);
-
     try {
-      const browserProvider = new ethers.BrowserProvider(window.ethereum);
-      const accounts = await browserProvider.send('eth_requestAccounts', []);
-      const walletSigner = await browserProvider.getSigner();
-      const network = await browserProvider.getNetwork();
-
-      setProvider(browserProvider);
-      setSigner(walletSigner);
-      setAccount(accounts[0]);
-      setChainId(Number(network.chainId));
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const newAccount = MOCK_ACCOUNTS[0]; // Connect as admin initially
+      setAccount(newAccount);
+      setIsAdmin(true);
+      localStorage.setItem('mock_connected_account', newAccount);
     } catch (err) {
-      if (err.code === 4001) {
-        setError('Connection rejected. Please approve the connection in MetaMask.');
-      } else {
-        setError(err.message || 'Failed to connect wallet.');
-      }
+      setError('Failed to connect mock wallet.');
     } finally {
       setIsConnecting(false);
     }
-  }, [isMetaMaskInstalled, useAutoSign, connectWithAutoSign]);
+  }, []);
 
   const switchNetwork = useCallback(async () => {
-    if (!isMetaMaskInstalled || useAutoSign) return;
-
-    const hexChainId = '0x' + networkConfig.chainId.toString(16);
-
-    try {
-      await window.ethereum.request({
-        method: 'wallet_switchEthereumChain',
-        params: [{ chainId: hexChainId }],
-      });
-    } catch (err) {
-      // If chain doesn't exist, add it
-      if (err.code === 4902) {
-        try {
-          await window.ethereum.request({
-            method: 'wallet_addEthereumChain',
-            params: [{
-              chainId: hexChainId,
-              chainName: networkConfig.name,
-              rpcUrls: [networkConfig.rpcUrl],
-              nativeCurrency: {
-                name: networkConfig.currencySymbol,
-                symbol: networkConfig.currencySymbol,
-                decimals: 18,
-              },
-              blockExplorerUrls: networkConfig.explorerUrl ? [networkConfig.explorerUrl] : undefined,
-            }],
-          });
-        } catch (addErr) {
-          setError('Failed to add network to MetaMask.');
-        }
-      } else {
-        setError('Failed to switch network.');
-      }
-    }
-  }, [isMetaMaskInstalled, networkConfig, useAutoSign]);
+    // Mock network switch - does nothing
+  }, []);
 
   const disconnectWallet = useCallback(() => {
     setAccount(null);
-    setSigner(null);
     setIsAdmin(false);
+    localStorage.removeItem('mock_connected_account');
   }, []);
 
-  // Toggle between auto-sign and MetaMask
   const toggleAutoSign = useCallback(() => {
-    setUseAutoSign((prev) => !prev);
-    // Disconnect current wallet
-    setAccount(null);
-    setSigner(null);
-    setProvider(null);
-    setIsAdmin(false);
+    // Does nothing in mock mode
   }, []);
 
-  // Get a new signer for a different Hardhat account (for voting with multiple accounts)
   const getAccountSigner = useCallback(async (accountIndex) => {
-    if (!useAutoSign) return signer;
+    return MOCK_ACCOUNTS[accountIndex] || MOCK_ACCOUNTS[0];
+  }, []);
 
-    try {
-      const jsonRpcProvider = new ethers.JsonRpcProvider(LOCAL_RPC_URL);
-      // Hardhat provides 20 test accounts. Get account by index.
-      const accounts = await jsonRpcProvider.listAccounts();
-      if (accountIndex >= 0 && accountIndex < accounts.length) {
-        // Use the provider's signer for the specified account
-        return await jsonRpcProvider.getSigner(accountIndex);
-      }
-      return signer;
-    } catch {
-      return signer;
-    }
-  }, [useAutoSign, signer]);
-
-  // Switch to a different Hardhat test account
   const switchAccount = useCallback(async (accountIndex) => {
-    if (!useAutoSign) return;
-
-    try {
-      const jsonRpcProvider = new ethers.JsonRpcProvider(LOCAL_RPC_URL);
-      const accounts = await jsonRpcProvider.listAccounts();
-      if (accountIndex >= 0 && accountIndex < accounts.length) {
-        const newSigner = await jsonRpcProvider.getSigner(accountIndex);
-        const address = await newSigner.getAddress();
-        setProvider(jsonRpcProvider);
-        setChainId(31337);
-        setSigner(newSigner);
-        setAccount(address);
-        // Admin is always Account #0
-        setIsAdmin(accountIndex === 0);
-      }
-    } catch (err) {
-      console.error('Failed to switch account:', err);
+    if (accountIndex >= 0 && accountIndex < MOCK_ACCOUNTS.length) {
+      const newAccount = MOCK_ACCOUNTS[accountIndex];
+      setAccount(newAccount);
+      setIsAdmin(accountIndex === 0);
+      localStorage.setItem('mock_connected_account', newAccount);
     }
-  }, [useAutoSign]);
-
-
+  }, []);
 
   const value = {
     account,
-    provider,
-    signer,
-    chainId,
+    provider: true, // Mock provider exists
+    signer: account, // Mock signer
+    chainId: 1337, // Mock local chain id
     isConnecting,
     error,
     isConnected: !!account,
-    isCorrectNetwork,
-    isMetaMaskInstalled,
+    isCorrectNetwork: true,
+    isMetaMaskInstalled: true, // Pretend we have it so UI doesn't complain
     isAdmin,
-    useAutoSign,
-    networkConfig,
+    useAutoSign: true,
+    networkConfig: { name: 'Simulated Network', currencySymbol: 'MOCK' },
     connectWallet,
     switchNetwork,
     disconnectWallet,
